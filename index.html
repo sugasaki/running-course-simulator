@@ -65,6 +65,12 @@
   .yard-sample-table { overflow-x: auto }
   .yard-sample-laps { max-height: 20rem; overflow: auto }
   .yard-sample-laps thead { position: sticky; top: 0; background: var(--background, #fff) }
+  .checkpoints { grid-column: 1 / -1 }
+  .checkpoint-table { overflow-x: auto }
+  .checkpoint-table input[type="number"] { width: 6em }
+  .checkpoint-table td { vertical-align: top }
+  .checkpoint-error { display: block; margin-top: 4px; color: var(--destructive, #a12626); font-size: 12px }
+  .checkpoint-result { display: inline-block; padding-top: 7px }
   [hidden] { display: none !important }
   @media (max-width: 610px) { .panels { grid-template-columns: 1fr } }
 </style>
@@ -133,6 +139,26 @@
       <h2 id="finish-title">ゴールまでの時間</h2>
       <output class="result" id="finish-result" aria-live="polite"></output>
       <p id="finish-detail" class="secondary"></p>
+    </section>
+    <section class="checkpoints" aria-labelledby="checkpoint-title">
+      <h2 id="checkpoint-title">途中関門</h2>
+      <p class="secondary" id="checkpoint-hint">距離と制限時間は、どちらもスタートからの累計です。制限時間は時:分または時:分:秒で入力し、関門は距離順に判定します。</p>
+      <div id="checkpoint-table" class="checkpoint-table" hidden>
+        <table aria-describedby="checkpoint-hint">
+          <thead><tr><th scope="col">距離（km）</th><th scope="col">制限時間</th><th scope="col">到着見込み</th><th scope="col">判定</th><th scope="col">操作</th></tr></thead>
+          <tbody id="checkpoint-rows"></tbody>
+        </table>
+      </div>
+      <button id="add-checkpoint" type="button">関門を追加</button>
+      <template id="checkpoint-template">
+        <tr>
+          <td><input type="number" min="0" step="any" data-distance><span class="checkpoint-error" data-distance-error hidden></span></td>
+          <td><input type="text" data-cutoff><span class="checkpoint-error" data-cutoff-error hidden></span></td>
+          <td><output class="checkpoint-result" data-arrival>—</output></td>
+          <td><output class="checkpoint-result" data-status></output></td>
+          <td><button type="button" data-remove>削除</button></td>
+        </tr>
+      </template>
     </section>
   </div>
   <section id="relay-panel" aria-labelledby="relay-title" hidden>
@@ -237,6 +263,7 @@
   const byId = id => document.getElementById(id);
   const number = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 6 });
   let nextId = 3;
+  let nextCheckpointId = 1;
   let lapPointId = 2;
   const points = [{ id: 1, km: 2.3 }, { id: 2, km: 5 }];
   const lapFinishFields = { hours: 'hours', km: 'lap-km', laps: 'laps' };
@@ -521,6 +548,73 @@
     return number.format(Math.floor(minutes / 60)) + '時間 ' + (minutes % 60) + '分';
   }
 
+  function checkpointError(field, message) {
+    field.setAttribute('aria-invalid', Boolean(message));
+    field.nextElementSibling.textContent = message;
+    field.nextElementSibling.hidden = !message;
+  }
+
+  function arrivalSecond(distance, speed) {
+    const seconds = distance / speed * 3600;
+    const tolerance = 4 * Number.EPSILON * Math.max(1, seconds);
+    return Math.ceil(seconds - tolerance);
+  }
+
+  function judgeCheckpoints(goal, speed) {
+    const rows = [...byId('checkpoint-rows').rows];
+    byId('checkpoint-table').hidden = rows.length === 0;
+    const goalValid = Number.isFinite(goal) && goal > 0;
+    const distances = new Map();
+
+    const checkpoints = rows.map(row => {
+      const distanceField = row.querySelector('[data-distance]');
+      const distance = numberField(distanceField, true);
+      if (distance.state === 'ready') distances.set(distance.amount, (distances.get(distance.amount) ?? 0) + 1);
+      return {
+        distanceField, distance,
+        cutoffField: row.querySelector('[data-cutoff]'),
+        arrival: row.querySelector('[data-arrival]'),
+        status: row.querySelector('[data-status]'),
+      };
+    });
+
+    let valid = goalValid && Number.isFinite(speed) && speed > 0;
+    for (const checkpoint of checkpoints) {
+      const { distance, distanceField, cutoffField, status, arrival } = checkpoint;
+      const cutoff = readRaceTime(cutoffField, 'cutoff');
+      checkpoint.cutoff = cutoff.amount;
+      checkpoint.seconds = arrivalSecond(distance.amount, speed);
+      let distanceError = '';
+      if (distance.state === 'missing') distanceError = '距離を入力してください。';
+      else if (distance.state === 'invalid' || (goalValid && distance.amount >= goal)) distanceError = '0 kmより先、ゴールより手前にしてください。';
+      else if (distances.get(distance.amount) > 1) distanceError = '同じ距離の関門があります。';
+      const cutoffErrors = { missing: '制限時間を入力してください。', invalid: '0より長い時:分または時:分:秒で入力してください。' };
+      const cutoffError = cutoffErrors[cutoff.state] ?? '';
+      checkpointError(distanceField, distanceError);
+      checkpointError(cutoffField, cutoffError);
+      arrival.value = '—';
+      status.value = distanceError || cutoffError ? '入力を確認' : '判定待ち';
+      valid = valid && !distanceError && !cutoffError && Number.isSafeInteger(checkpoint.seconds);
+    }
+
+    if (!valid) return { state: 'pending' };
+    let missed = null;
+    checkpoints.sort((a, b) => a.distance.amount - b.distance.amount);
+    for (const checkpoint of checkpoints) {
+      if (missed !== null) {
+        checkpoint.status.value = '到達見込みなし';
+        continue;
+      }
+      checkpoint.arrival.value = clockText(checkpoint.seconds);
+      if (checkpoint.seconds <= checkpoint.cutoff) checkpoint.status.value = '通過見込み';
+      else {
+        checkpoint.status.value = 'リタイア見込み';
+        missed = checkpoint.distance.amount;
+      }
+    }
+    return missed === null ? { state: 'passed' } : { state: 'missed', distance: missed };
+  }
+
   function updateDistance() {
     const preset = byId('distance-preset').value;
     const custom = preset === 'custom';
@@ -528,8 +622,44 @@
     const speed = byId('distance-speed').valueAsNumber;
     const duration = finishTimeEstimate(goal, speed);
     byId('distance-custom').hidden = !custom;
-    byId('finish-result').value = duration ?? '—';
-    byId('finish-detail').textContent = duration ? '目標距離 ÷ 平均速度（分単位に丸めて表示）' : '目標距離と平均速度を0より大きくしてください。';
+    const hasCheckpoints = byId('checkpoint-rows').rows.length > 0;
+    const result = judgeCheckpoints(goal, speed);
+    let estimate = duration ?? '—';
+    let detail = duration ? '目標距離 ÷ 平均速度（分単位に丸めて表示）' : '目標距離と平均速度を0より大きくしてください。';
+    if (hasCheckpoints && result.state === 'pending') {
+      estimate = '—';
+      detail = '距離・平均速度・関門の入力を確認すると、ゴールまでの見込みが出ます。';
+    } else if (result.state === 'missed') {
+      estimate = 'リタイア見込み';
+      detail = kmText(result.distance) + 'の関門で制限時間を超えます。';
+    } else if (hasCheckpoints && duration) detail = '全関門を通過する見込みです。';
+    byId('finish-result').value = estimate;
+    byId('finish-detail').textContent = detail;
+  }
+
+  function addCheckpoint() {
+    const row = byId('checkpoint-template').content.firstElementChild.cloneNode(true);
+    const checkpointNumber = nextCheckpointId++;
+    const distance = row.querySelector('[data-distance]');
+    const cutoff = row.querySelector('[data-cutoff]');
+    const remove = row.querySelector('[data-remove]');
+    for (const [input, kind, title] of [[distance, 'distance', '距離'], [cutoff, 'cutoff', '制限時間']]) {
+      const error = input.nextElementSibling;
+      error.id = 'checkpoint-' + checkpointNumber + '-' + kind + '-error';
+      input.setAttribute('aria-label', '関門 ' + checkpointNumber + ' の' + title);
+      input.setAttribute('aria-describedby', 'checkpoint-hint ' + error.id);
+    }
+    configureRaceTime(cutoff, 'cutoff');
+    remove.setAttribute('aria-label', '関門 ' + checkpointNumber + ' を削除');
+    remove.addEventListener('click', () => {
+      const next = row.nextElementSibling ?? row.previousElementSibling;
+      row.remove();
+      updateDistance();
+      (next?.querySelector('[data-remove]') ?? byId('add-checkpoint')).focus();
+    });
+    byId('checkpoint-rows').append(row);
+    updateDistance();
+    distance.focus();
   }
 
   function updateTimed() {
@@ -583,6 +713,7 @@
     seconds: { label: 'タイム（秒）', placeholder: '50.25', inputMode: 'decimal' },
     hours: { label: 'タイム（時:分:秒）', placeholder: '1:05:00', inputMode: 'numeric' },
     minutes: { label: 'タイム（分:秒）', placeholder: '45:00', inputMode: 'numeric' },
+    cutoff: { placeholder: '3:00', inputMode: 'text' },
   };
 
   function parseSecondsInput(text) {
@@ -593,7 +724,12 @@
     const text = input.value.normalize('NFKC').trim();
     if (!text) return { state: 'missing' };
     const seconds = format === 'seconds';
-    const amount = seconds ? parseSecondsInput(text) : parseClockInput(text, format);
+    let amount;
+    if (seconds) amount = parseSecondsInput(text);
+    else if (format === 'cutoff') {
+      const withSeconds = /^\d+:\d{1,2}$/.test(text) ? text + ':00' : text;
+      amount = /^\d+:\d{1,2}:\d{1,2}$/.test(withSeconds) ? parseClockInput(withSeconds, 'hours') : NaN;
+    } else amount = parseClockInput(text, format);
     const valid = amount > 0 && (seconds ? Number.isFinite(amount) : Number.isSafeInteger(amount));
     return valid ? { state: 'ready', amount } : { state: 'invalid' };
   }
@@ -894,6 +1030,8 @@
   for (const distance of distancePresets) presetField.add(new Option(kmText(distance), distance));
   presetField.add(new Option('任意の距離', 'custom'));
   presetField.addEventListener('change', updateDistance);
+  byId('add-checkpoint').addEventListener('click', addCheckpoint);
+  byId('checkpoint-rows').addEventListener('input', updateDistance);
   for (const field of ['goal', 'distance-speed']) byId(field).addEventListener('input', updateDistance);
   for (const category of timedCategories.keys()) byId('timed-category').add(new Option(category, category));
   byId('timed-category').addEventListener('change', updateTimed);
