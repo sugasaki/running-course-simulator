@@ -1,0 +1,952 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ランニング コースシミュレーター</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; font: 14px/1.55 var(--font-sans, system-ui, sans-serif); background: var(--background, #fff); color: var(--foreground, #182b2a) }
+  main { background: var(--card, #f0f5f2); color: var(--card-foreground, #182b2a); border-radius: var(--radius, 16px); padding: clamp(16px, 3vw, 28px) }
+  h1, h2, p { margin: 0 }
+  h1 { font-size: clamp(20px, 4vw, 27px); letter-spacing: -.04em }
+  h2 { font-size: 16px; margin-bottom: 12px }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px }
+  .modes { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 9px; background: var(--muted, #e1ebe4) }
+  .mode-description { margin: 0 0 16px; max-width: 64ch }
+  .lap-finish { margin-bottom: 14px }
+  .finish-options { display: flex; flex-wrap: wrap; gap: 7px 18px; border: 0; margin: 0; padding: 0 }
+  .finish-options legend { margin-bottom: 8px; font-weight: 700; font-size: 16px }
+  button, input, select { font: inherit }
+  button { cursor: pointer; border: 1px solid var(--border, #cfdbd2); background: var(--background, #fff); color: var(--foreground, #182b2a); border-radius: 7px; min-height: 36px; padding: 4px 11px }
+  button:hover:not(:disabled) { background: var(--accent, #d7efdd); color: var(--accent-foreground, #14372d) }
+  button[aria-pressed="true"] { background: var(--primary, #126240); color: var(--primary-foreground, #fff); border-color: transparent }
+  button:disabled { opacity: .48; cursor: default }
+  :focus-visible { outline: 2px solid var(--ring, #126240); outline-offset: 2px }
+  .panels { display: grid; grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr); gap: 14px }
+  section { border: 1px solid var(--border, #d5e0d8); border-radius: var(--radius, 12px); background: var(--background, #fff); color: var(--foreground, #182b2a); padding: 16px }
+  .count, .field { display: flex; align-items: center; flex-wrap: wrap; gap: 7px }
+  .count output { min-width: 20px; text-align: center; font-weight: 700 }
+  .field { margin: 7px 0 }
+  input[type="number"] { min-height: 35px; width: 5.2em; padding: 4px 6px; border: 1px solid var(--input, #b9c9be); border-radius: 6px; background: var(--background, #fff); color: var(--foreground, #182b2a); font-variant-numeric: tabular-nums }
+  input.race-time { min-height: 35px; width: 8em; padding: 4px 6px; border: 1px solid var(--input, #b9c9be); border-radius: 6px; background: var(--background, #fff); color: var(--foreground, #182b2a); font-variant-numeric: tabular-nums }
+  select { min-height: 35px; padding: 4px 8px; border: 1px solid var(--input, #b9c9be); border-radius: 6px; background: var(--background, #fff); color: var(--foreground, #182b2a) }
+  input[type="radio"] { accent-color: var(--primary, #126240) }
+  table { width: 100%; text-align: left; border-collapse: collapse; margin: 8px 0 }
+  th, td { padding: 6px 3px; border-bottom: 1px solid var(--border, #d5e0d8); white-space: nowrap }
+  th { font-weight: 500 }
+  .role { display: inline-flex; align-items: center; gap: 2px; min-height: 35px; cursor: pointer }
+  .small, .secondary, th { color: var(--muted-foreground, #4b6358); font-size: 12px }
+  .course { margin-top: 13px }
+  .course ol { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 7px 0 0; padding: 0; list-style: none }
+  .course li { display: flex; gap: 5px; align-items: center }
+  .course li:not(:first-child)::before { content: '→'; color: var(--muted-foreground, #4b6358) }
+  .course li span { border-radius: 5px; background: var(--muted, #e1ebe4); color: var(--foreground, #182b2a); padding: 3px 6px }
+  .course li:last-child span { background: var(--primary, #126240); color: var(--primary-foreground, #fff) }
+  .result { display: block; font-size: 28px; line-height: 1.25; letter-spacing: -.04em; font-weight: 700; font-variant-numeric: tabular-nums; margin: 3px 0 }
+  .error { color: var(--destructive, #a12626); margin-top: 7px; font-size: 13px }
+  .stage-sections { display: grid; gap: 14px; margin-top: 12px }
+  .stage-sections table { table-layout: fixed; margin-bottom: 0 }
+  .stage-sections th:first-child { width: 3.2em }
+  .stage-sections table input { width: 4.5em; max-width: 100% }
+  .stage-sections table input.race-time { width: 8em }
+  .stage-sections .summary { margin-bottom: 0; padding: 8px 0 0 }
+  .stage-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; margin: 0 }
+  .stage-summary div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px }
+  .stage-summary dd { margin: 0; font-weight: 700 }
+  .stage-summary output[data-state="invalid"], input[aria-invalid="true"] { color: var(--destructive, #a12626) }
+  input[aria-invalid="true"] { border-color: var(--destructive, #a12626) }
+  .yard-options { display: grid; gap: 5px; border: 0; margin: 0; padding: 0 }
+  .yard-options legend { font-weight: 700; margin-bottom: 5px }
+  .yard-options label { width: fit-content }
+  .yard-options input[type="checkbox"] { accent-color: var(--primary, #126240) }
+  .yard-options button { width: fit-content; margin-top: 6px }
+  .yard-history { margin-top: 14px; overflow-x: auto }
+  .yard-view { margin-bottom: 14px }
+  .yard-sample-table { overflow-x: auto }
+  .yard-sample-laps { max-height: 20rem; overflow: auto }
+  .yard-sample-laps thead { position: sticky; top: 0; background: var(--background, #fff) }
+  [hidden] { display: none !important }
+  @media (max-width: 610px) { .panels { grid-template-columns: 1fr } }
+</style>
+<main>
+  <header>
+    <h1>ランニング コースシミュレーター</h1>
+    <div class="modes" role="group" aria-label="種目">
+      <button id="lap-mode" data-panel="lap-panel" aria-controls="lap-panel" aria-pressed="true">周回走</button>
+      <button id="distance-mode" data-panel="distance-panel" aria-controls="distance-panel" aria-pressed="false">距離走</button>
+      <button id="relay-mode" data-panel="relay-panel" aria-controls="relay-panel" aria-pressed="false">リレー</button>
+      <button id="ekiden-mode" data-panel="ekiden-panel" aria-controls="ekiden-panel" aria-pressed="false">駅伝</button>
+      <button id="backyard-mode" data-panel="backyard-panel" aria-controls="backyard-panel" aria-pressed="false">バックヤードウルトラ</button>
+      <button id="timed-mode" data-panel="timed-panel" aria-controls="timed-panel" aria-pressed="false">時間走</button>
+    </div>
+  </header>
+  <p class="mode-description" id="mode-description" aria-live="polite"></p>
+  <div id="lap-panel">
+    <section class="lap-finish" aria-label="周回走の終了条件">
+      <fieldset class="finish-options">
+        <legend>終了条件</legend>
+        <label><input type="radio" name="lap-finish" value="hours" aria-controls="lap-setup"> 時間で終える</label>
+        <label><input type="radio" name="lap-finish" value="km" aria-controls="lap-setup"> 距離で終える</label>
+        <label><input type="radio" name="lap-finish" value="laps" aria-controls="lap-setup"> 周回数で終える</label>
+      </fieldset>
+      <label class="field" id="lap-hours-field" for="hours" hidden>制限時間 <input id="hours" type="number" min="0" step="any" value="24"> 時間</label>
+      <label class="field" id="lap-km-field" for="lap-km" hidden>目標距離 <input id="lap-km" type="number" min="0" step="any" value="50"> km</label>
+      <label class="field" id="lap-laps-field" for="laps" hidden>目標周回数 <input id="laps" type="number" min="0" step="1" value="10"> 周</label>
+    </section>
+    <div class="panels" id="lap-setup" hidden>
+      <section aria-labelledby="course-title">
+        <h2 id="course-title">コースの設定</h2>
+        <div class="count">
+          <span>計測地点数</span>
+          <button id="remove-point" aria-label="途中地点を1つ減らす">−</button>
+          <output id="point-count" aria-live="polite">2</output>
+          <button id="add-point" aria-label="途中地点を1つ増やす">＋</button>
+        </div>
+        <table>
+          <thead><tr><th scope="col">地点</th><th scope="col">周の起点から</th><th scope="col">属性</th></tr></thead>
+          <tbody id="points"></tbody>
+        </table>
+        <div class="course">
+          <p class="small">1周の通過順</p>
+          <ol id="course" aria-label="1周の通過順"></ol>
+        </div>
+        <p id="course-error" class="error" role="status" hidden></p>
+      </section>
+      <section aria-labelledby="lap-title">
+        <h2 id="lap-title">試算</h2>
+        <label class="field" for="lap-speed">平均速度 <input id="lap-speed" type="number" min="0" step="any" value="6.2"> km/h</label>
+        <p class="secondary" id="lap-result-label"></p>
+        <output class="result" id="lap-result" aria-live="polite"></output>
+        <p id="lap-detail"></p>
+        <p class="secondary" id="lap-duration"></p>
+      </section>
+    </div>
+  </div>
+  <div id="distance-panel" class="panels" hidden>
+    <section aria-labelledby="distance-title">
+      <h2 id="distance-title">距離走の設定</h2>
+      <label class="field" for="distance-preset">目標距離 <select id="distance-preset"></select></label>
+      <label class="field" id="distance-custom" for="goal" hidden>任意の距離 <input id="goal" type="number" min="0" step="any" value="50"> km</label>
+      <label class="field" for="distance-speed">平均速度 <input id="distance-speed" type="number" min="0" step="any" value="6.2"> km/h</label>
+    </section>
+    <section aria-labelledby="finish-title">
+      <h2 id="finish-title">ゴールまでの時間</h2>
+      <output class="result" id="finish-result" aria-live="polite"></output>
+      <p id="finish-detail" class="secondary"></p>
+    </section>
+  </div>
+  <section id="relay-panel" aria-labelledby="relay-title" hidden>
+    <h2 id="relay-title">リレー</h2>
+    <p class="secondary">初期設定 4 × 400 m。タイムはサンプルです。</p>
+    <div id="relay-summary"></div>
+    <p class="secondary" id="relay-time-hint">秒で入力します（例 50.25）。Enterで次の区間へ移れます。</p>
+    <div id="relay-stages" class="stage-sections"></div>
+  </section>
+  <section id="ekiden-panel" aria-labelledby="ekiden-title" hidden>
+    <h2 id="ekiden-title">駅伝 · 箱根駅伝モデル</h2>
+    <div id="ekiden-summary"></div>
+    <p class="secondary">初期タイムは2026年の第102回箱根駅伝で総合優勝した青山学院大学の区間記録です。</p>
+    <p class="secondary" id="ekiden-time-hint">時:分:秒で入力します（例 1:05:00 または 10500）。Enterで次の区間へ移れます。</p>
+    <div id="ekiden-stages" class="stage-sections"></div>
+  </section>
+  <div id="backyard-panel" hidden>
+    <section class="yard-view" aria-label="バックヤードウルトラの表示">
+      <label class="field" for="yard-view">表示
+        <select id="yard-view">
+          <option value="sample">10人の記録例</option>
+          <option value="manual">1人で試す</option>
+        </select>
+      </label>
+    </section>
+    <section id="yard-sample" aria-labelledby="yard-sample-title">
+      <h2 id="yard-sample-title">10人のレース記録</h2>
+      <p class="secondary">木島平の公開結果から上位10人の周回タイムを使用しています。選手名は架空です。</p>
+      <div class="yard-sample-table">
+        <table aria-label="10人の結果">
+          <thead><tr><th scope="col">選手</th><th scope="col">結果</th><th scope="col">有効周</th><th scope="col">距離</th><th scope="col">平均タイム</th></tr></thead>
+          <tbody id="yard-sample-results"></tbody>
+        </table>
+      </div>
+      <label class="field" for="yard-athlete">周回記録を見る選手 <select id="yard-athlete"></select></label>
+      <div class="yard-sample-laps" tabindex="0" aria-label="選んだ選手の周回記録">
+        <table aria-label="周回ごとの記録">
+          <thead><tr><th scope="col">周</th><th scope="col">タイム</th><th scope="col">残り時間</th></tr></thead>
+          <tbody id="yard-sample-history"></tbody>
+        </table>
+      </div>
+    </section>
+    <div id="yard-manual" hidden>
+    <div class="panels">
+      <section aria-labelledby="yard-title">
+        <h2 id="yard-title">バックヤードウルトラ</h2>
+        <p class="secondary">1周 6.706 km · 1時間ごとにスタート</p>
+        <p class="field" id="yard-next"></p>
+        <form id="yard-form" novalidate>
+          <fieldset class="yard-options">
+            <legend>この周の記録</legend>
+            <label><input type="radio" name="yard-outcome" value="time" checked> タイムを入力</label>
+            <label><input type="radio" name="yard-outcome" value="absent"> スタート時に不在</label>
+            <label><input type="radio" name="yard-outcome" value="retired"> 自主リタイア</label>
+            <div id="yard-time">
+              <label class="field" for="yard-time-value">周回タイム <input id="yard-time-value" type="text" aria-describedby="yard-time-hint"></label>
+              <p class="secondary" id="yard-time-hint">分:秒で入力します。例 45:00 または 4500</p>
+            </div>
+            <label><input id="yard-solo" type="checkbox"> 最後の1人として単独でスタート</label>
+            <button type="submit" id="yard-record">記録する</button>
+          </fieldset>
+          <p id="yard-error" class="error" role="status" hidden></p>
+        </form>
+      </section>
+      <section aria-labelledby="yard-result-title">
+        <h2 id="yard-result-title">結果</h2>
+        <p id="yard-status" class="result" aria-live="polite"></p>
+        <dl class="stage-summary">
+          <div><dt>有効周回数</dt><dd><output id="yard-laps"></output></dd></div>
+          <div><dt>累計距離</dt><dd><output id="yard-distance"></output></dd></div>
+          <div><dt>次のスタートまでの休憩</dt><dd><output id="yard-rest"></output></dd></div>
+        </dl>
+      </section>
+    </div>
+    <section class="yard-history" aria-labelledby="yard-history-title" id="yard-history" hidden>
+      <h2 id="yard-history-title">周回の記録</h2>
+      <table>
+        <thead><tr><th scope="col">周</th><th scope="col">タイム</th><th scope="col">判定</th><th scope="col">休憩</th></tr></thead>
+        <tbody id="yard-rows"></tbody>
+      </table>
+      <button id="yard-undo" type="button">直前の記録を取り消す</button>
+    </section>
+    </div>
+  </div>
+  <div id="timed-panel" class="panels" hidden>
+    <section aria-labelledby="timed-title">
+      <h2 id="timed-title">時間走の設定</h2>
+      <label class="field" for="timed-category">カテゴリ <select id="timed-category"></select></label>
+      <p class="field" id="fixed-duration">開催時間 <strong id="fixed-hours"></strong></p>
+      <label class="field" id="custom-duration" for="custom-hours" hidden>開催時間 <input id="custom-hours" type="number" min="0" step="any" value="24" required> 時間</label>
+      <label class="field" for="timed-speed">平均速度 <input id="timed-speed" type="number" min="0" step="any" value="6.2"> km/h</label>
+    </section>
+    <section aria-labelledby="timed-result-title">
+      <h2 id="timed-result-title">距離の試算</h2>
+      <output class="result" id="timed-result" aria-live="polite"></output>
+      <p class="secondary" id="timed-detail"></p>
+    </section>
+  </div>
+</main>
+<script>
+  'use strict';
+  const byId = id => document.getElementById(id);
+  const number = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 6 });
+  let nextId = 3;
+  let lapPointId = 2;
+  const points = [{ id: 1, km: 2.3 }, { id: 2, km: 5 }];
+  const lapFinishFields = { hours: 'hours', km: 'lap-km', laps: 'laps' };
+  const distancePresets = [10, 20, 21.0975, 42.195, 100, 200, 230, 250, 320];
+  const timedCategories = new Map([
+    ['24時間走', 24], ['12時間走', 12], ['6時間走', 6],
+    ['48時間走', 48], ['6日間走', 144], ['10日間走', 240], ['n時間走', null],
+  ]);
+  const modeButtons = [...document.querySelectorAll('.modes button')];
+  const modePanels = new Set(modeButtons.map(button => byId(button.dataset.panel)));
+  const modeDescriptions = {
+    'lap-panel': '同じコースを繰り返し回る競技です。何時間走るか、何kmまたは何周で終えるかは大会によって異なります。',
+    'distance-panel': '決められた距離をゴールまで進む競技です。途中の関門を制限時間内に通過できなければ、そこでリタイアとなります。',
+    'relay-panel': '複数の走者がバトンをつなぎ、チームでゴールを目指す競技です。この試作では400 mトラックを4人が1周ずつ走る4×400 mをモデルにしています。',
+    'ekiden-panel': '複数の走者が決められた区間を走り、たすきをつないでゴールを目指す競技です。この試作では箱根駅伝の往路・復路の全10区間をモデルにしています。',
+    'backyard-panel': '1時間ごとにスタートし、1周6.706 kmを60分未満で走る競技です。最後の1人が単独で1周を完了すると優勝です。',
+    'timed-panel': '決められた時間内にどれだけ長い距離を走れるかを競います。',
+  };
+  const yardDistanceM = 6706;
+  const yardIntervalSeconds = 3600;
+  const yardRecords = [];
+  // Public lap times in milliseconds, paired with fictional names.
+  const yardSampleRunners = [
+    { name: "朝凪 ハル", finished: true, laps: [
+      2884014, 2816407, 2792074, 2771656, 2767962, 2746464, 2777672, 2762560, 2719343, 2777246,
+      2679834, 2753375, 2797216, 2822740, 2715662, 2769302, 2790323, 2742679, 2768845, 2858671,
+      2929932, 2915866, 2761527, 2954426, 2895395, 2889143, 2730729, 2914805, 2974766, 2923135,
+      3035805, 3074073, 3071457, 2930375, 2953512, 2868844, 2977757, 3036338, 3072574, 3033686,
+      3059399, 3020994, 2951509, 3116778, 3132950, 3079945, 3036008, 3177765, 2972320, 3133819,
+      3244972, 3341056, 3211698, 3135836, 3180830, 3264539, 3162299, 3200147, 3180916, 2812165,
+      3190673, 3195993, 2970281, 3182377, 3235790, 3094073, 3255410, 3004921, 3127591, 3157522,
+      3127682, 3118569, 3135544, 3152247, 3134947, 3197497, 3210167, 3212382, 3149792, 3142528,
+      3273027, 3083357, 3187858, 3116027, 2824668, 3122364, 3144858, 3181019, 3083127, 3097331,
+      3053120, 2984085, 3187340, 3017916, 3097245, 3148884, 3299680, 3125752, 3034940, 3099207,
+      3190034, 3165957, 3165927, 3387097, 3432408,
+    ] },
+    { name: "風待 ソラ", finished: false, laps: [
+      2846433, 2894435, 3038913, 2862311, 2728474, 2918028, 2796183, 2845078, 3052683, 2856368,
+      2670904, 2543192, 2487046, 2599435, 2610962, 2683454, 2639674, 2720710, 2680928, 2810335,
+      2769815, 2875143, 2893357, 2637463, 2895607, 3027281, 2867894, 2958412, 3120315, 2971509,
+      3027616, 3156992, 3080419, 2793502, 2879369, 2881512, 2531605, 2772543, 2960060, 2879349,
+      2734400, 2788512, 2812644, 2781091, 2945703, 2940247, 2938481, 2914018, 3075134, 3391730,
+      3281760, 2866354, 2917431, 2925177, 3108113, 3220299, 2964628, 2842809, 3169068, 2943610,
+      2649518, 3087005, 2973887, 3174911, 3246965, 3137724, 2575854, 2668087, 2786900, 2860241,
+      2840161, 3196616, 2777740, 2837375, 2689659, 2784787, 2747198, 2882151, 2916397, 2759333,
+      2971766, 2871103, 3055314, 2803073, 2590361, 2669557, 2792534, 2754826, 2707936, 2707951,
+      3046983, 2648051, 2793892, 2728480, 2902276, 2892269, 3247137, 2902601, 2699265, 2773943,
+      3030109, 3146883, 3249261, 3470163,
+    ] },
+    { name: "月森 レン", finished: false, laps: [
+      2863076, 2794276, 2749400, 2682260, 2716168, 2721375, 2723798, 2563958, 2714125, 2584745,
+      2582824, 2556683, 2553659, 2631799, 2659818, 2556653, 2666708, 2712979, 2711201, 2869976,
+      2942108, 2795120, 2873438, 2841528, 3114912, 2920762, 2876741, 2896797, 3050210, 3145213,
+      3075611, 3168364, 3201019, 3150681, 2986103, 2895440, 3046335, 3093428, 3107714, 2781230,
+      2836901, 2894614, 2865957, 2940775, 3032681, 3203495, 3110044, 3237630, 3261992, 3383734,
+      2840400, 3399348, 3074401, 2967237, 3075739, 3177743, 3027869, 3120227, 3172153, 3122351,
+      3250692, 3256615, 3101224, 2868142, 3160801, 3123056, 3285417, 3116914, 3170601, 3212465,
+      3143297, 3124018, 3137115, 3158616, 3136110, 3204752, 3213145, 3219360, 3223090, 3373130,
+      3411550, 3451446, 3405729, 3165343, 2859546, 3000928, 3389865, 3384395, 3477722, 3524358,
+      3520152, 3241761,
+    ] },
+    { name: "星浜 ミオ", finished: false, laps: [
+      2900217, 2849119, 2798748, 2859099, 2886329, 2924857, 2909287, 2880221, 2870878, 2736489,
+      2736596, 2820641, 2846432, 2842884, 2833075, 2873661, 2836196, 2873621, 2879452, 2960827,
+      2986338, 2978319, 3034298, 2972824, 2905664, 2879446, 2902341, 3047010, 3103371, 3147693,
+      3030285, 3072537, 3064533, 2952674, 2989277, 2920121, 2976804, 3052767, 3143879, 3191863,
+      3172007, 3110409, 3055178, 3121040, 3150290, 3133968, 3213513, 3231808, 3195704, 3249238,
+      3210337, 3061592, 3223190, 3260680, 3178163, 3251154, 3162363, 3210678, 3172727, 3139224,
+      3194327, 3216481, 2964074, 3074240, 3176505, 3089296, 3089957, 3001996, 3123194, 3154770,
+      3122343, 3115949, 3129753, 3147192, 3126545, 3197349, 3202370, 3205730, 3148440,
+    ] },
+    { name: "雨野 カナ", finished: false, laps: [
+      3059477, 3042305, 2923083, 2730962, 2768544, 2797805, 2808881, 2792678, 2780131, 2703459,
+      2709659, 2827003, 2854460, 2624488, 2876916, 2946900, 2842490, 2883781, 2618954, 2945747,
+      2976994, 2925376, 2794018, 2935707, 2905738, 2788939, 2715239, 2641916, 2817222, 2911152,
+      2833422, 3027938, 3060823, 2798043, 2915960, 2840305, 2929509, 2927855, 3022406, 2886979,
+      2979199, 3069499, 3055741, 3035883, 3144578, 3090932, 3040327, 3185260, 3216061, 3371182,
+      2976330, 3014213, 3234158, 3233447, 3301498, 3192272, 3202666, 3218851, 3176683, 3178317,
+      3370602, 3266463, 3132701, 3224226, 3299985, 3202840, 3458849, 3221061, 3381660, 3367806,
+      3062997,
+    ] },
+    { name: "雪原 ナオ", finished: false, laps: [
+      3024146, 3066925, 3037755, 2878308, 3081710, 2950206, 3034735, 3036370, 3109841, 3078507,
+      2971068, 2548626, 2891076, 2882626, 2873818, 3121016, 3183250, 2966860, 2982581, 3145399,
+      3052606, 3184891, 2843118, 2923723, 3179468, 2888274, 3087902, 3263750, 3077601, 3126472,
+      3093298, 3146648, 3148848, 3124732, 2957850, 3135305, 3143038, 3152602, 3185207, 3189387,
+      3192428, 3237465, 3202753, 3240857, 3295185, 3300891, 3271849, 3265252, 3330708, 3381291,
+      3488831, 3533108, 3373077, 3060279, 3423084, 3442144, 3444938, 3398379, 3232685, 3441091,
+      3410718, 3372844, 3460937, 3484699, 3495549, 3518104, 3403635, 3438107, 3479538, 3568244,
+    ] },
+    { name: "若葉 リツ", finished: false, laps: [
+      2892354, 2785847, 2762215, 2724974, 2809408, 2787257, 2799530, 2789766, 2862389, 2856848,
+      2963612, 2864574, 2892890, 2932634, 2948137, 2971133, 2928098, 2880842, 2860174, 2950152,
+      2998175, 3040808, 3153613, 2701131, 3105887, 3136033, 3087468, 3120691, 3149261, 3133036,
+      3065532, 3147392, 3134924, 3112392, 3022949, 2918511, 2981060, 3126793, 3146182, 3047658,
+      3035509, 3157425, 3122134, 3147682, 3213765, 3175390, 3049163, 3013103, 3166272, 3162924,
+      2678855, 3059140, 3228151, 3061896, 3172190, 3233836, 3126421, 3041082, 2961604, 2810070,
+      3258689, 3261646, 3207838, 3170599, 3138425, 3267623, 3554562, 3593350,
+    ] },
+    { name: "潮見 アオ", finished: false, laps: [
+      2872125, 2790070, 2747723, 2678839, 2723421, 2721367, 2745997, 2676225, 2719791, 2579967,
+      2578925, 2550016, 2549691, 2630867, 2658686, 2682026, 2665126, 2706784, 2694017, 2694085,
+      2953999, 2893951, 2866881, 2882460, 3098845, 2910658, 2875257, 2925663, 3044535, 3142447,
+      3075427, 3152841, 2997532, 2687918, 2961020, 2885269, 2951369, 3078128, 3095989, 2883338,
+      2941183, 3042526, 3052054, 3117554, 3147437, 3207438, 3115266, 3193783, 3301955, 3375204,
+      3434237, 3432703, 3260412, 3149853, 3226396, 3333903, 3179879, 3117345, 3177729, 3179132,
+      3406491, 3328630, 3389294, 3275473, 3476746, 3480652,
+    ] },
+    { name: "夕霧 メイ", finished: false, laps: [
+      3201060, 3185718, 3131033, 3152014, 3190079, 3107769, 3048479, 3064362, 3112442, 3107523,
+      3074311, 3099632, 3050935, 3047172, 3073012, 3113724, 3067035, 3061386, 3094582, 3180611,
+      3223518, 3191613, 3042014, 2973482, 3028695, 3010386, 3011604, 3071754, 3139200, 3208712,
+      3096760, 3173156, 3084401, 3007965, 2995029, 3024470, 3165382, 3159160, 3180917, 3097580,
+      3120596, 3135936, 3077980, 3232202, 3266460, 3315024, 3207514, 3271858, 3341853, 3398618,
+      3442298, 3450611, 3287024, 3272356, 3310859, 3339453, 3170909, 3439789, 3420310, 3551588,
+    ] },
+    { name: "川音 ユウ", finished: false, laps: [
+      3061352, 3067541, 3134236, 3151805, 3087795, 2928988, 3042036, 2991354, 3051649, 2886265,
+      2967152, 2961409, 2870432, 2967778, 2961393, 2946162, 3165292, 2881775, 2859562, 2999348,
+      3004215, 3155678, 3036154, 3050900, 3188041, 3235267, 2971345, 3259781, 2911719, 3032776,
+      3125076, 3212266, 3194176, 3146148, 2897412, 2890903, 3143485, 3276495, 3137893, 3003127,
+      3177535, 3142724, 3164855, 3225232, 3385060, 3315386, 3263914, 3260488, 3321000, 3402703,
+      3490289, 3546859, 3534102, 3446781, 3492229, 3228255, 3371691,
+    ] },
+  ];
+  const yardOutcomeLabel = {
+    completed: '有効周',
+    won: '優勝（単独周完了）',
+    timeout: 'タイムアウト',
+    absent: 'スタート時に不在',
+    retired: '自主リタイア',
+  };
+  const stageEvents = [
+    {
+      id: 'relay', unit: 'm',
+      timeFormat: 'seconds',
+      groups: [{ distances: [400, 400, 400, 400], sampleTimes: ['52.34', '51.82', '53.16', '50.97'] }],
+    },
+    {
+      id: 'ekiden', unit: 'km',
+      timeFormat: 'hours',
+      groups: [
+        {
+          label: '往路',
+          distances: [21.3, 23.1, 21.4, 20.9, 20.8],
+          sampleTimes: ['1:01:47', '1:06:29', '1:01:51', '1:00:45', '1:07:16'],
+        },
+        {
+          label: '復路',
+          distances: [20.8, 21.3, 21.4, 23.1, 23.0],
+          sampleTimes: ['0:57:15', '1:02:49', '1:03:45', '1:07:38', '1:07:59'],
+        },
+      ],
+    },
+  ];
+
+  function kmText(value) {
+    return Number.isFinite(value) ? number.format(value) + ' km' : '—';
+  }
+
+  function distanceAtAverageSpeed(hours, speed) {
+    const distance = hours * speed;
+    return hours >= 0 && speed >= 0 && Number.isFinite(distance) ? distance : NaN;
+  }
+
+  function lapDistance() {
+    return points.find(point => point.id === lapPointId).km;
+  }
+
+  function courseError(lap) {
+    if (!(lap > 0) || !Number.isFinite(lap)) return '★周回地点の距離を0より大きくしてください。';
+    const midway = points.filter(point => point.id !== lapPointId);
+    if (midway.some(point => !(point.km > 0 && point.km < lap))) {
+      return '途中地点の距離は、起点より先、★周回地点より手前にしてください。';
+    }
+    return '';
+  }
+
+  function renderCourse(lapError) {
+    const ordered = [...points].sort((a, b) => a.km - b.km);
+    const labels = ['0 km 起点', ...ordered.map(point => kmText(point.km) + (point.id === lapPointId ? ' ★' : ''))];
+    byId('course').replaceChildren(...labels.map(label => {
+      const item = document.createElement('li');
+      const chip = document.createElement('span');
+      chip.textContent = label;
+      item.append(chip);
+      return item;
+    }));
+    byId('course').hidden = !!lapError;
+    byId('course-error').textContent = lapError;
+    byId('course-error').hidden = !lapError;
+  }
+
+  function renderRows(focusId) {
+    byId('point-count').value = points.length;
+    byId('remove-point').disabled = points.length === 1;
+    byId('points').replaceChildren(...points.map((point, index) => {
+      const row = document.createElement('tr');
+      row.innerHTML = '<td></td><td><input type="number" min="0" step="any"> km</td>' +
+        '<td><label class="role"><input type="radio" name="lap-point"> <span></span></label></td>';
+      row.cells[0].textContent = '地点 ' + (index + 1);
+      const distance = row.querySelector('input[type="number"]');
+      distance.value = Number.isFinite(point.km) ? point.km : '';
+      distance.id = 'point-distance-' + point.id;
+      distance.setAttribute('aria-label', '地点 ' + (index + 1) + ' の距離（km）');
+      distance.addEventListener('input', () => {
+        point.km = distance.valueAsNumber;
+        updateLap();
+      });
+      const role = row.querySelector('input[type="radio"]');
+      role.checked = point.id === lapPointId;
+      role.setAttribute('aria-label', '地点 ' + (index + 1) + ' を周回地点にする');
+      role.addEventListener('change', () => {
+        lapPointId = point.id;
+        updateRoles();
+        updateLap();
+      });
+      return row;
+    }));
+    updateRoles();
+    if (focusId) byId('point-distance-' + focusId).focus();
+  }
+
+  function updateRoles() {
+    for (const label of byId('points').querySelectorAll('.role')) {
+      label.querySelector('span').textContent = label.querySelector('input').checked ? '★ 周回' : '途中';
+    }
+  }
+
+  function updateLap() {
+    const lap = lapDistance();
+    const error = courseError(lap);
+    renderCourse(error);
+
+    const finish = document.querySelector('input[name="lap-finish"]:checked')?.value;
+    byId('lap-setup').hidden = !finish;
+    for (const name of Object.keys(lapFinishFields)) byId('lap-' + name + '-field').hidden = name !== finish;
+    if (!finish) return;
+
+    const target = numberField(byId(lapFinishFields[finish]), true);
+    const speed = byId('lap-speed').valueAsNumber;
+    const validTarget = target.state === 'ready';
+    let distance = NaN;
+    if (validTarget) {
+      if (finish === 'hours') distance = distanceAtAverageSpeed(target.amount, speed);
+      else if (finish === 'km') distance = target.amount;
+      else if (!error && Number.isSafeInteger(target.amount)) distance = target.amount * lap;
+    }
+    const validDistance = Number.isFinite(distance);
+    const duration = finish !== 'hours' && validDistance ? finishTimeEstimate(distance, speed) : null;
+    byId('lap-result-label').textContent = finish === 'km' ? '目標距離' : '到達距離';
+    byId('lap-result').value = kmText(distance);
+    byId('lap-detail').textContent = validDistance && !error ? lapBreakdown(distance, lap) : '';
+    let detail = '';
+    if (!validTarget || (finish === 'laps' && !Number.isSafeInteger(target.amount))) {
+      const messages = {
+        hours: '制限時間を0より大きくしてください。',
+        km: '目標距離を0より大きくしてください。',
+        laps: '目標周回数は1以上の整数で入力してください。',
+      };
+      detail = messages[finish];
+    } else if (finish === 'hours' && !validDistance) detail = '試算できる平均速度（0以上）を入力してください。';
+    else if (duration) detail = 'ゴールまでの目安 ' + duration;
+    else if (validDistance && finish !== 'hours') detail = '平均速度を0より大きくするとゴールまでの時間を試算できます。';
+    byId('lap-duration').textContent = detail;
+  }
+
+  function lapBreakdown(distance, lap) {
+    const estimate = distance / lap;
+    if (!Number.isFinite(estimate)) return '';
+    const nearest = Math.round(estimate);
+    const exact = Math.abs(estimate - nearest) < 1e-10;
+    const completed = exact ? nearest : Math.floor(estimate);
+    const base = number.format(completed) + '周';
+    return exact ? base : base + ' ＋ 次の周を ' + kmText(distance - completed * lap);
+  }
+
+  function finishTimeEstimate(goal, speed) {
+    const minutes = Math.round(goal / speed * 60);
+    if (!(goal > 0 && speed > 0 && Number.isSafeInteger(minutes))) return null;
+    if (minutes === 0) return '1分未満';
+    return number.format(Math.floor(minutes / 60)) + '時間 ' + (minutes % 60) + '分';
+  }
+
+  function updateDistance() {
+    const preset = byId('distance-preset').value;
+    const custom = preset === 'custom';
+    const goal = custom ? byId('goal').valueAsNumber : Number(preset);
+    const speed = byId('distance-speed').valueAsNumber;
+    const duration = finishTimeEstimate(goal, speed);
+    byId('distance-custom').hidden = !custom;
+    byId('finish-result').value = duration ?? '—';
+    byId('finish-detail').textContent = duration ? '目標距離 ÷ 平均速度（分単位に丸めて表示）' : '目標距離と平均速度を0より大きくしてください。';
+  }
+
+  function updateTimed() {
+    const fixedHours = timedCategories.get(byId('timed-category').value);
+    const custom = fixedHours === null;
+    const hours = custom ? byId('custom-hours').valueAsNumber : fixedHours;
+    const speed = byId('timed-speed').valueAsNumber;
+    const distance = distanceAtAverageSpeed(hours, speed);
+    const validHours = hours > 0 && Number.isFinite(hours);
+    const validDistance = Number.isFinite(distance);
+    byId('fixed-duration').hidden = custom;
+    byId('custom-duration').hidden = !custom;
+    byId('fixed-hours').textContent = custom ? '' : number.format(fixedHours) + ' 時間';
+    byId('custom-hours').setAttribute('aria-invalid', custom && !validHours);
+    byId('timed-result').value = validHours && validDistance ? kmText(distance) : '—';
+
+    let detail = '開催時間 × 平均速度';
+    if (!validHours) detail = '開催時間は0より大きい数で入力してください。';
+    else if (!validDistance) detail = '試算できる平均速度（0以上）を入力してください。';
+    byId('timed-detail').textContent = detail;
+  }
+
+  function numberField(input, positive = false) {
+    const amount = input.valueAsNumber;
+    if (input.validity.badInput) return { state: 'invalid' };
+    if (input.value === '') return { state: 'missing' };
+    const valid = input.validity.valid && Number.isFinite(amount) && (!positive || amount > 0);
+    return valid ? { state: 'ready', amount } : { state: 'invalid' };
+  }
+
+  function parseClockInput(text, format) {
+    if (/^\d+$/.test(text)) {
+      const leading = text.slice(0, -2);
+      const seconds = text.slice(-2);
+      const minutes = format === 'hours' ? leading.slice(-2) : leading;
+      const hours = format === 'hours' ? Number(leading.slice(0, -2)) : 0;
+      if (Number(seconds) >= 60 || (hours > 0 && Number(minutes) >= 60)) return NaN;
+      return hours * 3600 + Number(minutes) * 60 + Number(seconds);
+    }
+
+    if (!/^\d+:\d{1,2}(?::\d{1,2})?$/.test(text)) return NaN;
+    const parts = text.split(':').map(Number);
+    const seconds = parts.pop();
+    const minutes = parts.pop();
+    const hours = parts.pop();
+    if (seconds >= 60 || (hours !== undefined && minutes >= 60)) return NaN;
+    return (hours ?? 0) * 3600 + minutes * 60 + seconds;
+  }
+
+  const raceTimeFormats = {
+    seconds: { label: 'タイム（秒）', placeholder: '50.25', inputMode: 'decimal' },
+    hours: { label: 'タイム（時:分:秒）', placeholder: '1:05:00', inputMode: 'numeric' },
+    minutes: { label: 'タイム（分:秒）', placeholder: '45:00', inputMode: 'numeric' },
+  };
+
+  function parseSecondsInput(text) {
+    return /^\d*(?:\.\d+)?$/.test(text) ? Number(text) : NaN;
+  }
+
+  function readRaceTime(input, format) {
+    const text = input.value.normalize('NFKC').trim();
+    if (!text) return { state: 'missing' };
+    const seconds = format === 'seconds';
+    const amount = seconds ? parseSecondsInput(text) : parseClockInput(text, format);
+    const valid = amount > 0 && (seconds ? Number.isFinite(amount) : Number.isSafeInteger(amount));
+    return valid ? { state: 'ready', amount } : { state: 'invalid' };
+  }
+
+  function normalizeRaceTime(input, format) {
+    const time = readRaceTime(input, format);
+    if (time.state !== 'ready') return;
+    if (format === 'seconds') input.value = input.value.normalize('NFKC').trim();
+    else if (format === 'minutes') input.value = yardDuration(time.amount);
+    else {
+      const hours = Math.floor(time.amount / 3600);
+      const minutes = Math.floor(time.amount / 60) % 60;
+      const seconds = time.amount % 60;
+      input.value = [hours, ...[minutes, seconds].map(part => String(part).padStart(2, '0'))].join(':');
+    }
+  }
+
+  function configureRaceTime(input, format) {
+    const settings = raceTimeFormats[format];
+    input.className = 'race-time';
+    input.placeholder = settings.placeholder;
+    input.inputMode = settings.inputMode;
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.addEventListener('blur', () => normalizeRaceTime(input, format));
+  }
+
+  function combineFields(fields) {
+    if (fields.some(field => field.state === 'invalid')) return { state: 'invalid' };
+    if (fields.some(field => field.state === 'missing')) return { state: 'missing' };
+    const amount = fields.reduce((total, field) => total + field.amount, 0);
+    return Number.isFinite(amount) ? { state: 'ready', amount } : { state: 'invalid' };
+  }
+
+  function clockText(seconds) {
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor(seconds / 60) % 60;
+    return number.format(hours) + '時間 ' + minutes + '分 ' + (seconds % 60) + '秒';
+  }
+
+  function stageSummary(container, id, prefix) {
+    const summary = document.createElement('dl');
+    summary.className = 'stage-summary';
+    const outputs = {};
+    for (const [key, title] of [['distance', '距離'], ['time', 'タイム']]) {
+      const item = document.createElement('div');
+      const term = document.createElement('dt');
+      term.textContent = prefix + title;
+      const value = document.createElement('dd');
+      const output = document.createElement('output');
+      output.id = id + '-' + key;
+      output.setAttribute('aria-label', term.textContent);
+      value.append(output);
+      item.append(term, value);
+      summary.append(item);
+      outputs[key] = output;
+    }
+    container.append(summary);
+    return outputs;
+  }
+
+  function updateStageSummary(outputs, rows, event) {
+    const summaries = {
+      distance: combineFields(rows.map(row => row.distance)),
+      time: combineFields(rows.map(row => row.time)),
+    };
+    const incomplete = { invalid: '入力エラーあり', missing: '未入力あり' };
+    for (const [key, total] of Object.entries(summaries)) {
+      const output = outputs[key];
+      output.dataset.state = total.state;
+      if (total.state !== 'ready') output.value = incomplete[total.state];
+      else if (key === 'distance') output.value = number.format(total.amount) + ' ' + event.unit;
+      else output.value = event.unit === 'm' ? number.format(total.amount) + ' 秒' : clockText(total.amount);
+    }
+  }
+
+  function mountStageEvent(event) {
+    const total = stageSummary(byId(event.id + '-summary'), event.id + '-total', '合計');
+    const groupsContainer = byId(event.id + '-stages');
+    const distanceLabel = '距離（' + event.unit + '）';
+    const timeLabel = raceTimeFormats[event.timeFormat].label;
+    let stage = 0;
+    const groups = event.groups.map((group, index) => {
+      const container = document.createElement('div');
+      let subtotal;
+      if (group.label) {
+        const heading = document.createElement('h3');
+        heading.textContent = group.label;
+        heading.className = 'summary';
+        container.append(heading);
+        subtotal = stageSummary(container, event.id + '-group-' + (index + 1), '小計');
+      }
+      const table = document.createElement('table');
+      table.setAttribute('aria-label', group.label || 'リレーの区間');
+      const header = table.createTHead().insertRow();
+      for (const label of ['区間', distanceLabel, timeLabel]) {
+        const cell = document.createElement('th');
+        cell.scope = 'col';
+        cell.textContent = label;
+        header.append(cell);
+      }
+      const body = table.createTBody();
+      const rows = group.distances.map((distance, groupStage) => {
+        stage++;
+        const row = body.insertRow();
+        const name = document.createElement('th');
+        name.scope = 'row';
+        name.textContent = stage + '区';
+        row.append(name);
+        const inputId = event.id + '-stage-' + stage + '-';
+        const distanceInput = document.createElement('input');
+        distanceInput.type = 'number';
+        distanceInput.min = '0';
+        distanceInput.step = 'any';
+        distanceInput.id = inputId + 'distance';
+        distanceInput.setAttribute('aria-label', stage + '区 ' + distanceLabel);
+        distanceInput.value = distance;
+        row.insertCell().append(distanceInput);
+
+        const timeInput = document.createElement('input');
+        timeInput.type = 'text';
+        timeInput.id = inputId + 'time';
+        timeInput.setAttribute('aria-label', stage + '区 ' + timeLabel);
+        timeInput.setAttribute('aria-describedby', event.id + '-time-hint');
+        timeInput.value = group.sampleTimes?.[groupStage] ?? '';
+        configureRaceTime(timeInput, event.timeFormat);
+        row.insertCell().append(timeInput);
+        return { distanceInput, timeInput };
+      });
+      container.append(table);
+      groupsContainer.append(container);
+      return { rows, subtotal };
+    });
+
+    function update() {
+      const allRows = groups.flatMap(group => {
+        const results = group.rows.map(({ distanceInput, timeInput }) => {
+          const distance = numberField(distanceInput, true);
+          distanceInput.setAttribute('aria-invalid', distance.state === 'invalid');
+          const time = readRaceTime(timeInput, event.timeFormat);
+          timeInput.setAttribute('aria-invalid', time.state === 'invalid');
+          return { distance, time };
+        });
+        if (group.subtotal) updateStageSummary(group.subtotal, results, event);
+        return results;
+      });
+      updateStageSummary(total, allRows, event);
+    }
+
+    groupsContainer.addEventListener('input', update);
+    groupsContainer.addEventListener('keydown', keyEvent => {
+      const input = keyEvent.target;
+      if (keyEvent.key !== 'Enter' || keyEvent.isComposing || !input.matches('.race-time')) return;
+      keyEvent.preventDefault();
+      normalizeRaceTime(input, event.timeFormat);
+      const inputs = [...groupsContainer.querySelectorAll('.race-time')];
+      const next = inputs[inputs.indexOf(input) + 1];
+      next?.focus();
+      next?.select();
+    });
+    update();
+  }
+
+  function yardDuration(seconds) {
+    return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+  }
+
+  function sampleYardDuration(milliseconds) {
+    const rounded = Math.round(milliseconds);
+    return yardDuration(Math.floor(rounded / 1000)) + '.' + String(rounded % 1000).padStart(3, '0');
+  }
+
+  function yardTableRow(values) {
+    const row = document.createElement('tr');
+    for (const value of values) row.insertCell().textContent = value;
+    return row;
+  }
+
+  function showYardSampleHistory() {
+    const runner = yardSampleRunners[Number(byId('yard-athlete').value)];
+    byId('yard-sample-history').replaceChildren(...runner.laps.map((lap, index) => yardTableRow([
+      (index + 1) + '周',
+      sampleYardDuration(lap),
+      sampleYardDuration(yardIntervalSeconds * 1000 - lap),
+    ])));
+    byId('yard-sample-history').closest('.yard-sample-laps').scrollTop = 0;
+  }
+
+  function mountYardSample() {
+    const athlete = byId('yard-athlete');
+    byId('yard-sample-results').replaceChildren(...yardSampleRunners.map((runner, index) => {
+      athlete.add(new Option(runner.name, index));
+      const average = runner.laps.reduce((total, time) => total + time, 0) / runner.laps.length;
+      return yardTableRow([
+        runner.name,
+        runner.finished ? '完走' : 'DNF',
+        runner.laps.length + '周',
+        kmText(runner.laps.length * yardDistanceM / 1000),
+        sampleYardDuration(average),
+      ]);
+    }));
+    athlete.addEventListener('change', showYardSampleHistory);
+    showYardSampleHistory();
+    byId('yard-view').addEventListener('change', () => {
+      const manual = byId('yard-view').value === 'manual';
+      byId('yard-sample').hidden = manual;
+      byId('yard-manual').hidden = !manual;
+    });
+  }
+
+  function yardInput() {
+    return byId('yard-form').querySelector('input[name="yard-outcome"]:checked').value;
+  }
+
+  function setYardError(message) {
+    byId('yard-error').textContent = message;
+    byId('yard-error').hidden = !message;
+  }
+
+  function renderYardInput() {
+    const last = yardRecords.at(-1);
+    const outcome = last?.outcome;
+    const ended = outcome !== undefined && outcome !== 'completed';
+    const solo = byId('yard-solo');
+    const input = yardInput();
+    const hasTime = input === 'time';
+    if (input === 'absent') solo.checked = false;
+    solo.disabled = input === 'absent';
+
+    byId('yard-form').hidden = ended;
+    byId('yard-next').hidden = ended;
+    byId('yard-next').textContent = '第' + (yardRecords.length + 1) + '周 · 開始から ' + yardRecords.length + '時間でスタート';
+    byId('yard-time').hidden = !hasTime;
+    byId('yard-record').textContent = hasTime ? '周回タイムを記録' : 'DNFを記録';
+
+    let status = solo.checked ? '単独周の結果待ち' : outcome ? '次のスタート待ち' : '第1周の記録待ち';
+    if (outcome === 'won') status = yardOutcomeLabel.won;
+    else if (ended) {
+      status = 'DNF · ' + yardOutcomeLabel[outcome];
+      if (last.solo) status += '（優勝者なし）';
+    }
+    byId('yard-status').textContent = status;
+  }
+
+  function renderYard() {
+    renderYardInput();
+    const last = yardRecords.at(-1);
+    const completed = yardRecords.filter(record => record.outcome === 'completed' || record.outcome === 'won').length;
+    byId('yard-laps').value = completed + '周';
+    byId('yard-distance').value = kmText(completed * yardDistanceM / 1000);
+    byId('yard-rest').value = last?.rest == null ? '—' : yardDuration(last.rest);
+    byId('yard-history').hidden = !last;
+    byId('yard-rows').replaceChildren(...yardRecords.map((record, index) => yardTableRow([
+      (index + 1) + '周',
+      record.seconds == null ? '—' : yardDuration(record.seconds),
+      record.solo ? '単独 · ' + yardOutcomeLabel[record.outcome] : yardOutcomeLabel[record.outcome],
+      record.rest == null ? '—' : yardDuration(record.rest),
+    ])));
+  }
+
+  function recordYard(input, solo) {
+    if (input !== 'time') return { outcome: input, solo };
+    const timeInput = byId('yard-time-value');
+    const time = readRaceTime(timeInput, 'minutes');
+    timeInput.setAttribute('aria-invalid', time.state === 'invalid');
+    if (time.state === 'invalid') {
+      setYardError('1秒以上のタイムを入力してください。例 45:00 または 4500');
+      return null;
+    }
+    if (time.state === 'missing') {
+      setYardError('周回タイムを入力してください。');
+      return null;
+    }
+    const elapsed = time.amount;
+    if (elapsed >= yardIntervalSeconds) return { outcome: 'timeout', seconds: elapsed, solo };
+    if (solo) return { outcome: 'won', seconds: elapsed, solo };
+    return { outcome: 'completed', seconds: elapsed, rest: yardIntervalSeconds - elapsed, solo };
+  }
+
+  function resetYardInput() {
+    byId('yard-form').reset();
+    byId('yard-time-value').removeAttribute('aria-invalid');
+    setYardError('');
+    renderYard();
+  }
+
+  function selectMode(selected) {
+    const activePanel = byId(selected.dataset.panel);
+    byId('mode-description').textContent = modeDescriptions[activePanel.id];
+    for (const button of modeButtons) button.setAttribute('aria-pressed', button === selected);
+    for (const panel of modePanels) panel.hidden = panel !== activePanel;
+  }
+
+  for (const button of modeButtons) button.addEventListener('click', () => selectMode(button));
+  for (const option of document.querySelectorAll('input[name="lap-finish"]')) option.addEventListener('change', updateLap);
+  for (const field of [...Object.values(lapFinishFields), 'lap-speed']) byId(field).addEventListener('input', updateLap);
+  const presetField = byId('distance-preset');
+  for (const distance of distancePresets) presetField.add(new Option(kmText(distance), distance));
+  presetField.add(new Option('任意の距離', 'custom'));
+  presetField.addEventListener('change', updateDistance);
+  for (const field of ['goal', 'distance-speed']) byId(field).addEventListener('input', updateDistance);
+  for (const category of timedCategories.keys()) byId('timed-category').add(new Option(category, category));
+  byId('timed-category').addEventListener('change', updateTimed);
+  for (const field of ['custom-hours', 'timed-speed']) byId(field).addEventListener('input', updateTimed);
+  configureRaceTime(byId('yard-time-value'), 'minutes');
+  byId('yard-form').addEventListener('input', event => {
+    setYardError('');
+    event.target.removeAttribute('aria-invalid');
+    renderYardInput();
+  });
+  byId('yard-form').addEventListener('submit', event => {
+    event.preventDefault();
+    if (byId('yard-form').hidden) return;
+    const record = recordYard(yardInput(), byId('yard-solo').checked);
+    if (!record) return;
+    yardRecords.push(record);
+    resetYardInput();
+    byId(record.outcome === 'completed' ? 'yard-time-value' : 'yard-undo').focus();
+  });
+  byId('yard-undo').addEventListener('click', () => {
+    yardRecords.pop();
+    resetYardInput();
+    if (byId('yard-history').hidden) byId('yard-time-value').focus();
+  });
+
+  byId('add-point').addEventListener('click', () => {
+    const finishIndex = points.findIndex(point => point.id === lapPointId);
+    const lap = lapDistance();
+    const bounds = [0, ...points.map(point => point.km).filter(value => value > 0 && value < lap).sort((a, b) => a - b), lap];
+    const widest = bounds.slice(1).reduce((best, upper, index) => upper - bounds[index] > bounds[best + 1] - bounds[best] ? index : best, 0);
+    const km = Number.isFinite(lap) && lap > 0 ? (bounds[widest] + bounds[widest + 1]) / 2 : NaN;
+    const point = { id: nextId++, km };
+    points.splice(finishIndex, 0, point);
+    renderRows(point.id);
+    updateLap();
+  });
+
+  byId('remove-point').addEventListener('click', () => {
+    const index = points.findLastIndex(point => point.id !== lapPointId);
+    if (index === -1) return;
+    points.splice(index, 1);
+    renderRows();
+    if (byId('remove-point').disabled) byId('add-point').focus();
+    updateLap();
+  });
+
+  renderRows();
+  updateLap();
+  updateDistance();
+  updateTimed();
+  for (const event of stageEvents) mountStageEvent(event);
+  mountYardSample();
+  renderYard();
+  selectMode(byId('lap-mode'));
+</script>
+</html>
