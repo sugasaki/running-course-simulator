@@ -65,7 +65,7 @@
   .yard-sample-table { overflow-x: auto }
   .yard-sample-laps { max-height: 20rem; overflow: auto }
   .yard-sample-laps thead { position: sticky; top: 0; background: var(--background, #fff) }
-  .checkpoints { grid-column: 1 / -1 }
+  .checkpoints { grid-column: 1 / -1; min-width: 0 }
   .checkpoint-table { overflow-x: auto }
   .checkpoint-table input[type="number"] { width: 6em }
   .checkpoint-table td { vertical-align: top }
@@ -142,7 +142,7 @@
     </section>
     <section class="checkpoints" aria-labelledby="checkpoint-title">
       <h2 id="checkpoint-title">途中関門</h2>
-      <p class="secondary" id="checkpoint-hint">距離と制限時間は、どちらもスタートからの累計です。制限時間は時:分または時:分:秒で入力し、関門は距離順に判定します。</p>
+      <p class="secondary" id="checkpoint-hint">距離と制限時間は、どちらもスタートからの累計です。制限時間は時:分または時:分:秒で入力し、関門は距離順に判定します。到着見込みは秒単位で切り上げます。</p>
       <div id="checkpoint-table" class="checkpoint-table" hidden>
         <table aria-describedby="checkpoint-hint">
           <thead><tr><th scope="col">距離（km）</th><th scope="col">制限時間</th><th scope="col">到着見込み</th><th scope="col">判定</th><th scope="col">操作</th></tr></thead>
